@@ -14,6 +14,7 @@ _LENGTH_TYPE = 35
 _LENGTH_VLS = 15
 _LENGTH_SPACE = 2
 _STR_PRINT_MAX_LENGTH = 10
+_VALUE_PRINT_MAX_LENGTH = 40
 
 _SEP_LINE = "-" * _LENGTH_BAR + "\n"
 
@@ -85,6 +86,27 @@ def format_struct_array_(arr: T_ARRAY, level: T_INT) -> T_STR:
     return s
 
 
+def _format_plain_value_(value: T_ANY) -> T_STR:
+
+    # str() of an arbitrary object may span several lines, which would break the table
+    text = " ".join(str(value).split())
+    if len(text) > _VALUE_PRINT_MAX_LENGTH:
+        text = text[:_VALUE_PRINT_MAX_LENGTH] + "..."
+    return f"v: {text}\n"
+
+
+def _format_top_level_plain_(obj: T_ANY) -> T_STR:
+
+    s = f"{_prefix_(0):{_LENGTH_NAME}s}{' ' * _LENGTH_SPACE}"
+    if not isinstance(obj, _numpy.ndarray):
+        return s + f"{type(obj).__name__:{_LENGTH_TYPE}s}{' ' * _LENGTH_SPACE}" + _format_plain_value_(obj)
+
+    dtype_name = obj.dtype.name if obj.dtype.fields is None else "struct array"
+    s += f"{dtype_name:{_LENGTH_TYPE}s}{' ' * _LENGTH_SPACE}"
+    s += f"s: {obj.shape}\n"
+    return s + format_struct_array_(obj, 1)
+
+
 def _help_attribute_(obj: T_ANY, level: T_INT):  # noqa: C901
 
     prefix = _prefix_(level)
@@ -96,6 +118,13 @@ def _help_attribute_(obj: T_ANY, level: T_INT):  # noqa: C901
         s += _SEP_LINE
     s += f"{' ' * (len(prefix) - 3)}{type(obj).__name__}\n"
     print(s, end="")
+
+    # Only the top-level object can get here without attributes to expand: nested
+    # ones are printed as a leaf below. ndarray is checked explicitly because its
+    # subclasses do have a (useless) __dict__.
+    if isinstance(obj, _numpy.ndarray) or not hasattr(obj, "__dict__"):
+        print(_format_top_level_plain_(obj), end="")
+        return
 
     attrs = vars(obj)
 
@@ -119,8 +148,8 @@ def _help_attribute_(obj: T_ANY, level: T_INT):  # noqa: C901
 
         elif isinstance(value, str):
             s += f"{vtype.__name__:{_LENGTH_TYPE}s}{' ' * _LENGTH_SPACE}"
-            if len(s) > _STR_PRINT_MAX_LENGTH:
-                s += f"    v: {value[:10] + '...'}\n"
+            if len(value) > _STR_PRINT_MAX_LENGTH:
+                s += f"    v: {value[:_STR_PRINT_MAX_LENGTH] + '...'}\n"
             else:
                 s += f"    v: {value}\n"
 
@@ -143,6 +172,11 @@ def _help_attribute_(obj: T_ANY, level: T_INT):  # noqa: C901
                 s += f"s: {value.shape}\n"
                 # print arributes
                 s += format_struct_array_(value, level + 1)
+
+        # None, numpy scalar, Path, ...: without __dict__ there is nothing to recurse into
+        elif not hasattr(value, "__dict__"):
+            s += f"{vtype.__name__:{_LENGTH_TYPE}s}{' ' * _LENGTH_SPACE}"
+            s += _format_plain_value_(value)
 
         # class/struct
         else:
